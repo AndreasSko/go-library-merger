@@ -695,7 +695,7 @@ func TestPrepareDatabasesPreMerge(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			PrepareDatabasesPreMerge(tt.args.left, tt.args.right)
+			assert.NoError(t, PrepareDatabasesPreMerge(tt.args.left, tt.args.right))
 			assert.Equal(t, tt.want.left, tt.args.left)
 			assert.Equal(t, tt.want.right, tt.args.right)
 		})

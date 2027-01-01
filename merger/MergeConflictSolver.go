@@ -3,7 +3,8 @@ package merger
 import (
 	"fmt"
 	"reflect"
-	"time"
+
+	"github.com/AndreasSko/go-library-merger/model"
 )
 
 // MergeConflictSolver describes a function that is able to handle mergeConflicts semi-automatic
@@ -64,11 +65,11 @@ func SolveConflictByChoosingNewest(conflicts map[string]MergeConflict) (map[stri
 			return nil, fmt.Errorf("Not able to use SolveConflictByChoosingNewest, as %T has no 'LastModified' field", value.Left)
 		}
 
-		leftDate, err := parseDateTimeString(leftModified.String())
+		leftDate, err := model.ParseDateTimeString(leftModified.String())
 		if err != nil {
 			return nil, err
 		}
-		rightDate, err := parseDateTimeString(rightModified.String())
+		rightDate, err := model.ParseDateTimeString(rightModified.String())
 		if err != nil {
 			return nil, err
 		}
@@ -118,22 +119,4 @@ func solveEqualityMergeConflict(conflicts map[string]MergeConflict) (map[string]
 	}
 
 	return solution, nil
-}
-
-// parseDateTimeString attempts to parse a given string with different layouts and returns the first match.
-// If no layout matches, an error is returned.
-func parseDateTimeString(dateTime string) (time.Time, error) {
-	layouts := []string{
-		"2006-01-02T15:04:05-07:00",
-		"2006-01-02T15:04:05-0700",
-		time.RFC3339,
-	}
-	for _, l := range layouts {
-		dt, err := time.Parse(l, dateTime)
-		if err == nil {
-			return dt, nil
-		}
-	}
-
-	return time.Time{}, fmt.Errorf("failed to parse dateTime %s", dateTime)
 }

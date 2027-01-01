@@ -56,6 +56,11 @@ func (dbw *DatabaseWrapper) SkipUnsupportedPlaylists(skip bool) {
 	dbw.skipUnsupportedPlaylists = skip
 }
 
+// BackupVersionsDiffer lets the app show localized guidance for a mismatched pair.
+func (dbw *DatabaseWrapper) BackupVersionsDiffer() bool {
+	return dbw.left != nil && dbw.right != nil && !dbw.left.SameBackupFormat(dbw.right)
+}
+
 // Init initializes the DatabaseWrapper to prepare for subsequent
 // function calls. Should be called after ImportJWLBackup.
 func (dbw *DatabaseWrapper) Init() error {
@@ -65,12 +70,14 @@ func (dbw *DatabaseWrapper) Init() error {
 	if err := dbw.merged.Close(); err != nil {
 		return err
 	}
-	dbw.leftTmp = model.MakeDatabaseCopy(dbw.left)
-	dbw.rightTmp = model.MakeDatabaseCopy(dbw.right)
-	dbw.merged = &model.Database{
-		TempDir: dbw.TempDir,
+	dbw.merged, dbw.leftTmp, dbw.rightTmp = nil, nil, nil
+	left, right := model.MakeDatabaseCopy(dbw.left), model.MakeDatabaseCopy(dbw.right)
+	if err := merger.PrepareDatabasesPreMerge(left, right); err != nil {
+		return err
 	}
-	merger.PrepareDatabasesPreMerge(dbw.leftTmp, dbw.rightTmp)
+	dbw.leftTmp, dbw.rightTmp = left, right
+	dbw.merged = &model.Database{TempDir: dbw.TempDir}
+	dbw.merged.InheritBackupFormat(dbw.left)
 	return nil
 }
 

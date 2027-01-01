@@ -240,3 +240,27 @@ func TestPlaylistAdditiveSequencesExhaustive(t *testing.T) {
 	}
 	require.Equal(t, 160, pairs)
 }
+
+func TestV2MediaPaths(t *testing.T) {
+	original := playlisttest.Build(t, []playlisttest.Playlist{{Name: "Mixed", Items: []string{"photo"}}})
+	db := &model.Database{TempDir: t.TempDir()}
+	require.NoError(t, db.ImportJWLBackup(original))
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	db.BackupV2 = true
+	current := filepath.Join(t.TempDir(), "v2.jwlibrary")
+	require.NoError(t, db.ExportJWLBackup(current))
+	for _, name := range []string{"../outside", "nested/file", "nested\\file", "/absolute", "manifest.json", "userData.db"} {
+		t.Run(name, func(t *testing.T) {
+			path := playlisttest.Rewrite(t, current, "", func(files map[string][]byte) {
+				files["independent-media/"+name] = []byte("unexpected")
+			})
+			require.ErrorContains(t, db.ImportJWLBackup(path), "invalid backup filename")
+		})
+	}
+	duplicate := playlisttest.Rewrite(t, current, "", func(files map[string][]byte) {
+		files["photo.jpg"] = []byte("unexpected")
+	})
+	require.Error(t, db.ImportJWLBackup(duplicate))
+	unsafe := playlisttest.Rewrite(t, current, "UPDATE IndependentMedia SET FilePath='independent-media/../outside' WHERE FilePath='independent-media/photo.bin'", nil)
+	require.ErrorContains(t, db.ImportJWLBackup(unsafe), "invalid independent media path")
+}

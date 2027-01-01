@@ -98,9 +98,12 @@ func merge(leftFilename string, rightFilename string, mergedFilename string, std
 
 	defer func() { resultErr = errors.Join(resultErr, right.Close()) }()
 	fmt.Fprintln(stdio.Out, "⌛ Preparing Databases")
-	merger.PrepareDatabasesPreMerge(&left, &right)
+	if err := merger.PrepareDatabasesPreMerge(&left, &right); err != nil {
+		return err
+	}
 
 	merged := model.Database{}
+	merged.InheritBackupFormat(&left)
 	defer func() { resultErr = errors.Join(resultErr, merged.Close()) }()
 
 	fmt.Fprintln(stdio.Out, "🧭 Merging Locations")

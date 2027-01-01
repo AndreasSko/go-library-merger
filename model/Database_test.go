@@ -335,7 +335,7 @@ func Test_fetchFromSQLite(t *testing.T) {
 	location, err := fetchFromSQLite(sqlite, &Location{})
 	assert.NoError(t, err)
 	assert.Len(t, location, 9)
-	assert.Equal(t, &Location{4, sql.NullInt32{Int32: 66, Valid: true}, sql.NullInt32{Int32: 21, Valid: true}, sql.NullInt64{}, sql.NullInt32{}, 0, sql.NullString{String: "nwtsty", Valid: true}, sql.NullInt32{Int32: 2, Valid: true}, 0, sql.NullString{String: "Offenbarung 21", Valid: true}, sql.NullString{}, sql.NullString{}}, location[4])
+	assert.Equal(t, &Location{4, sql.NullInt32{Int32: 66, Valid: true}, sql.NullInt32{Int32: 21, Valid: true}, sql.NullInt64{}, sql.NullInt32{}, 0, sql.NullString{String: "nwtsty", Valid: true}, sql.NullInt32{Int32: 2, Valid: true}, 0, sql.NullString{String: "Offenbarung 21", Valid: true}, sql.NullString{}, sql.NullString{}, false}, location[4])
 
 	note, err := fetchFromSQLite(sqlite, &Note{})
 	assert.NoError(t, err)
@@ -605,7 +605,7 @@ func TestDatabase_ExportJWLBackup(t *testing.T) {
 	assert.Equal(t, &InputField{8, "tt71", "First other..", 3}, db.InputField[3])
 
 	assert.Len(t, db.Location, 9)
-	assert.Equal(t, &Location{4, sql.NullInt32{Int32: 66, Valid: true}, sql.NullInt32{Int32: 21, Valid: true}, sql.NullInt64{}, sql.NullInt32{}, 0, sql.NullString{String: "nwtsty", Valid: true}, sql.NullInt32{Int32: 2, Valid: true}, 0, sql.NullString{String: "Offenbarung 21", Valid: true}, sql.NullString{}, sql.NullString{}}, db.Location[4])
+	assert.Equal(t, &Location{4, sql.NullInt32{Int32: 66, Valid: true}, sql.NullInt32{Int32: 21, Valid: true}, sql.NullInt64{}, sql.NullInt32{}, 0, sql.NullString{String: "nwtsty", Valid: true}, sql.NullInt32{Int32: 2, Valid: true}, 0, sql.NullString{String: "Offenbarung 21", Valid: true}, sql.NullString{}, sql.NullString{}, false}, db.Location[4])
 
 	assert.Len(t, db.Note, 3)
 	assert.Equal(t, &Note{2, "F75A18EE-FC17-4E0B-ABB6-CC16DABE9610", sql.NullInt32{Int32: 3, Valid: true}, sql.NullInt32{Int32: 3, Valid: true}, sql.NullString{String: "For all things I have the strength through the one who gives me power.", Valid: true}, sql.NullString{String: "", Valid: true}, "2020-04-14T18:42:14+00:00", "2020-04-14T18:42:14+00:00", 2, sql.NullInt32{Int32: 13, Valid: true}}, db.Note[2])
@@ -625,7 +625,7 @@ func Test_createEmptySQLiteDB(t *testing.T) {
 	tmp := t.TempDir()
 
 	path := filepath.Join(tmp, userDataFilename)
-	assert.NoError(t, createEmptySQLiteDB(path))
+	assert.NoError(t, createEmptySQLiteDB(path, false))
 
 	// Test if file has correct hash
 	f, err := os.Open(path)
@@ -651,8 +651,8 @@ func TestDatabase_saveToNewSQLite(t *testing.T) {
 		Bookmark:   []*Bookmark{{2, 3, 7, 4, "Philippians 4", sql.NullString{String: "12 I know how to be low on provisions and how to have an abundance. In everything and in all circumstances I have learned the secret of both how to be full and how to hunger, both how to have an abundance and how to do without. ", Valid: true}, 0, sql.NullInt32{}}},
 		InputField: []*InputField{{8, "tt56", "First lesson completed on..", 1}, {8, "tt66", "1", 3}, {8, "tt71", "First other..", 3}},
 		Location: []*Location{
-			{4, sql.NullInt32{Int32: 66, Valid: true}, sql.NullInt32{Int32: 21, Valid: true}, sql.NullInt64{}, sql.NullInt32{}, 0, sql.NullString{String: "nwtsty", Valid: true}, sql.NullInt32{Int32: 2, Valid: true}, 0, sql.NullString{String: "Offenbarung 21", Valid: true}, sql.NullString{}, sql.NullString{}},
-			{5, sql.NullInt32{}, sql.NullInt32{}, sql.NullInt64{Int64: 2020401, Valid: true}, sql.NullInt32{}, 0, sql.NullString{String: "w", Valid: true}, sql.NullInt32{Int32: 2, Valid: true}, 0, sql.NullString{String: "A title", Valid: true}, sql.NullString{String: "E", Valid: true}, sql.NullString{String: "r2025", Valid: true}},
+			{4, sql.NullInt32{Int32: 66, Valid: true}, sql.NullInt32{Int32: 21, Valid: true}, sql.NullInt64{}, sql.NullInt32{}, 0, sql.NullString{String: "nwtsty", Valid: true}, sql.NullInt32{Int32: 2, Valid: true}, 0, sql.NullString{String: "Offenbarung 21", Valid: true}, sql.NullString{}, sql.NullString{}, false},
+			{5, sql.NullInt32{}, sql.NullInt32{}, sql.NullInt64{Int64: 2020401, Valid: true}, sql.NullInt32{}, 0, sql.NullString{String: "w", Valid: true}, sql.NullInt32{Int32: 2, Valid: true}, 0, sql.NullString{String: "A title", Valid: true}, sql.NullString{String: "E", Valid: true}, sql.NullString{String: "r2025", Valid: true}, false},
 		},
 		Note:     []*Note{{2, "F75A18EE-FC17-4E0B-ABB6-CC16DABE9610", sql.NullInt32{Int32: 3, Valid: true}, sql.NullInt32{Int32: 3, Valid: true}, sql.NullString{String: "For all things I have the strength through the one who gives me power.", Valid: true}, sql.NullString{String: "!", Valid: true}, "2020-04-14T18:42:14+00:00", "2020-04-14T18:42:14+00:00", 2, sql.NullInt32{Int32: 13, Valid: true}}},
 		Tag:      []*Tag{{2, 1, "Strengthening"}},
@@ -783,7 +783,7 @@ func TestDatabaseImportReplacement(t *testing.T) {
 			} else {
 				// This fails after extraction, rather than only before opening a ZIP.
 				broken := filepath.Join(parent, "broken.jwlibrary")
-				require.NoError(t, zipFiles(broken, []string{archive}))
+				require.NoError(t, zipFiles(broken, []zipEntry{{archive, filepath.Base(archive)}}))
 				require.Error(t, db.ImportJWLBackup(broken))
 				require.Equal(t, dir, db.WorkingDir)
 				require.FileExists(t, filepath.Join(dir, userDataFilename))
@@ -819,4 +819,16 @@ func TestDatabaseCleanupFailureCanRetry(t *testing.T) {
 	require.NoError(t, db.Close())
 	require.Empty(t, db.WorkingDir)
 	require.NoDirExists(t, dir)
+}
+
+func TestV2MigrationMetadataRoundTrip(t *testing.T) {
+	source := &Database{BackupV2: true, migrationChecksum: string(make([]byte, 48))}
+	merged := &Database{}
+	merged.InheritBackupFormat(MakeDatabaseCopy(source))
+	archive := filepath.Join(t.TempDir(), "merged.jwlibrary")
+	require.NoError(t, merged.ExportJWLBackup(archive))
+	imported := &Database{}
+	require.NoError(t, imported.ImportJWLBackup(archive))
+	defer func() { require.NoError(t, imported.Close()) }()
+	require.Equal(t, source.migrationChecksum, imported.migrationChecksum)
 }

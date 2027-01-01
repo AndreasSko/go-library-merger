@@ -3,6 +3,8 @@ package model
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"time"
 )
 
 // Note represents the Note table inside the JW Library database
@@ -133,4 +135,33 @@ func (Note) MakeSlice(mdl []Model) []*Note {
 		}
 	}
 	return result
+}
+
+// ParseDateTimeString attempts to parse a given string with different layouts and returns the first match.
+// If no layout matches, an error is returned.
+func ParseDateTimeString(dateTime string) (time.Time, error) {
+	layouts := []string{
+		"2006-01-02T15:04:05-07:00",
+		"2006-01-02T15:04:05-0700",
+		time.RFC3339,
+	}
+	for _, l := range layouts {
+		dt, err := time.Parse(l, dateTime)
+		if err == nil {
+			return dt, nil
+		}
+	}
+
+	return time.Time{}, fmt.Errorf("failed to parse dateTime %s", dateTime)
+}
+
+func v2Date(value string) string {
+	parsed, err := ParseDateTimeString(value)
+	if err != nil {
+		return value
+	}
+	if parsed.Nanosecond()%int(time.Millisecond) != 0 {
+		return parsed.UTC().Format(time.RFC3339Nano)
+	}
+	return parsed.UTC().Format("2006-01-02T15:04:05.000Z")
 }

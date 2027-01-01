@@ -3,6 +3,7 @@ package model
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -21,6 +22,7 @@ type Location struct {
 	Title          sql.NullString
 	Specialty      sql.NullString
 	Edition        sql.NullString
+	useV2Key       bool `ignore:"true"`
 }
 
 // ID returns the ID of the entry
@@ -36,6 +38,13 @@ func (m *Location) SetID(id int) {
 // UniqueKey returns the key that makes this Location unique,
 // so it can be used as a key in a map.
 func (m *Location) UniqueKey() string {
+	if m.useV2Key {
+		// Match IX_Location_Key, including the distinction between NULL and 0.
+		return fmt.Sprintf("%q/%v/%v/%v/%v/%v/%q/%q/%d/%d",
+			sqliteNoCase(m.KeySymbol.String), m.MepsLanguage, m.DocumentID, m.Track,
+			m.BookNumber, m.ChapterNumber, sqliteNoCase(m.Specialty.String),
+			sqliteNoCase(m.Edition.String), m.IssueTagNumber, m.LocationType)
+	}
 	var sb strings.Builder
 	sb.Grow(50)
 	sb.WriteString(strconv.FormatInt(int64(m.BookNumber.Int32), 10))
@@ -166,4 +175,14 @@ func (Location) MakeSlice(mdl []Model) []*Location {
 		}
 	}
 	return result
+}
+
+// SQLite's built-in NOCASE collation folds ASCII letters only.
+func sqliteNoCase(value string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, value)
 }

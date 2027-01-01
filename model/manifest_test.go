@@ -118,10 +118,10 @@ func Test_manifest_validateManifest2(t *testing.T) {
 				UserDataBackup: userDataBackup{
 					SchemaVersion: 16,
 				},
-				Version: 2,
+				Version: 3,
 			},
 			wantErr: func(tt assert.TestingT, err error, i ...interface{}) bool {
-				return assert.ErrorContains(tt, err, "manifest version is too new. Should be 1 is 2")
+				return assert.ErrorContains(tt, err, "manifest version is too new. Should be at most 2 is 3")
 			},
 		},
 	}

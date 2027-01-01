@@ -2273,3 +2273,17 @@ func Test_markingHighlight(t *testing.T) {
 
 	assert.Equal(t, "\x1b[47;30m", markingHighlight(0).EscapeSeq())
 }
+
+func TestMergeRejectsMixedFormats(t *testing.T) {
+	dir := t.TempDir()
+	legacy := filepath.Join(dir, "legacy.jwlibrary")
+	current := filepath.Join(dir, "current.jwlibrary")
+	output := filepath.Join(dir, "output.jwlibrary")
+	require.NoError(t, (&model.Database{}).ExportJWLBackup(legacy))
+	require.NoError(t, (&model.Database{BackupV2: true}).ExportJWLBackup(current))
+	for _, pair := range [][2]string{{legacy, current}, {current, legacy}} {
+		err := merge(pair[0], pair[1], output, terminal.Stdio{Out: os.Stdout})
+		require.ErrorContains(t, err, "same version of JW Library")
+		require.NoFileExists(t, output)
+	}
+}

@@ -706,3 +706,82 @@ func TestPlaylistConflictSourceURLUsesTheOriginalSideMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestBackupVersions(t *testing.T) {
+	lists := []playlisttest.Playlist{{Name: "Mixed", Items: []string{"A", "photo", "A"}}}
+	old := playlisttest.Build(t, lists)
+	db := importedPlaylist(t, old)
+	db.BackupV2 = true
+	unknown := sql.NullString{String: "?UNKNOWN?", Valid: true}
+	db.Location[100].Specialty, db.Location[100].Edition = unknown, unknown
+	db.Location[100].KeySymbol.String = "a"
+	current := filepath.Join(t.TempDir(), "current.jwlibrary")
+	require.NoError(t, db.ExportJWLBackup(current))
+	for _, tc := range []struct {
+		name, left, right string
+		v2                bool
+	}{
+		{"legacy", old, old, false},
+		{"current", current, current, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output := filepath.Join(t.TempDir(), "merged.jwlibrary")
+			mergePlaylistArchives(t, tc.left, tc.right, output, nil)
+			playlisttest.Verify(t, output, lists)
+			merged := importedPlaylist(t, output)
+			require.Equal(t, tc.v2, merged.BackupV2)
+			require.Len(t, merged.Location, 2)
+			if tc.v2 {
+				require.Equal(t, unknown, merged.Location[1].Edition)
+				require.Equal(t, unknown, merged.Location[1].Specialty)
+			}
+			thumbnail, err := merged.PlaylistThumbnail(1)
+			require.NoError(t, err)
+			require.Equal(t, []byte("test media: "+merged.PlaylistItem[1].Label+".jpg"), thumbnail)
+			again := filepath.Join(t.TempDir(), "again.jwlibrary")
+			require.NoError(t, merged.ExportJWLBackup(again))
+			playlisttest.Verify(t, again, lists)
+		})
+	}
+
+	for _, pair := range [][2]string{{old, current}, {current, old}} {
+		wrapper := &DatabaseWrapper{TempDir: t.TempDir()}
+		t.Cleanup(func() { require.NoError(t, wrapper.Close()) })
+		require.NoError(t, wrapper.ImportJWLBackup(pair[0], "leftSide"))
+		require.NoError(t, wrapper.ImportJWLBackup(pair[0], "rightSide"))
+		require.NoError(t, wrapper.Init())
+		require.NoError(t, wrapper.ImportJWLBackup(pair[1], "rightSide"))
+		require.True(t, wrapper.BackupVersionsDiffer())
+		require.ErrorContains(t, wrapper.Init(), "same version of JW Library")
+		require.False(t, wrapper.DBIsLoaded("mergeSide"))
+		require.Error(t, wrapper.ExportMerged(filepath.Join(t.TempDir(), "stale.jwlibrary")))
+		require.NoError(t, wrapper.ImportJWLBackup(pair[1], "leftSide"))
+		require.False(t, wrapper.BackupVersionsDiffer())
+		require.NoError(t, wrapper.Init())
+	}
+}
+
+func TestMigrationChecksumCompatibility(t *testing.T) {
+	empty := filepath.Join(t.TempDir(), "empty.jwlibrary")
+	require.NoError(t, (&model.Database{BackupV2: true}).ExportJWLBackup(empty))
+	withChecksum := func(value string) string {
+		return playlisttest.Rewrite(t, empty, "INSERT INTO _sqlx_migrations(version,description,success,checksum,execution_time) VALUES(16,'initial schema',1,"+value+",0)", nil)
+	}
+	first := withChecksum("zeroblob(48)")
+	second := withChecksum("CAST(zeroblob(47) || X'01' AS BLOB)")
+	wrapper := &DatabaseWrapper{TempDir: t.TempDir()}
+	t.Cleanup(func() { require.NoError(t, wrapper.Close()) })
+	for _, pair := range [][2]string{{first, second}, {second, first}, {empty, first}, {first, empty}} {
+		require.NoError(t, wrapper.ImportJWLBackup(pair[0], "leftSide"))
+		require.NoError(t, wrapper.ImportJWLBackup(pair[1], "rightSide"))
+		require.True(t, wrapper.BackupVersionsDiffer())
+		require.ErrorContains(t, wrapper.Init(), "same version of JW Library")
+		require.False(t, wrapper.DBIsLoaded("mergeSide"))
+		require.NoError(t, wrapper.ImportJWLBackup(pair[0], "rightSide"))
+		require.False(t, wrapper.BackupVersionsDiffer())
+		require.NoError(t, wrapper.Init())
+	}
+	output := filepath.Join(t.TempDir(), "merged.jwlibrary")
+	mergePlaylistArchives(t, first, first, output, nil)
+	require.True(t, importedPlaylist(t, first).SameBackupFormat(importedPlaylist(t, output)))
+}

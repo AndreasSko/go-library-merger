@@ -4,13 +4,13 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 
 	"github.com/klauspost/compress/zip"
 )
 
-// https://golangcode.com/create-zip-files-in-go/
-func zipFiles(filename string, files []string) (err error) {
+type zipEntry struct{ source, name string }
+
+func zipFiles(filename string, files []zipEntry) (err error) {
 	newZipFile, err := os.Create(filename)
 	if err != nil {
 		return err
@@ -34,8 +34,8 @@ func zipFiles(filename string, files []string) (err error) {
 	return zipWriter.Close()
 }
 
-func addFileToZip(zipWriter *zip.Writer, filename string) error {
-	fileToZip, err := os.Open(filename)
+func addFileToZip(zipWriter *zip.Writer, entry zipEntry) error {
+	fileToZip, err := os.Open(entry.source)
 	if err != nil {
 		return err
 	}
@@ -52,7 +52,7 @@ func addFileToZip(zipWriter *zip.Writer, filename string) error {
 		return err
 	}
 
-	header.Name = filepath.Base(filename)
+	header.Name = entry.name
 	header.Method = zip.Deflate
 
 	writer, err := zipWriter.CreateHeader(header)

@@ -93,6 +93,7 @@ func MakeModelCopy(mdl Model) Model {
 		}
 	case *Location:
 		mdlCopy = &Location{
+			useV2Key:       mdl.useV2Key,
 			LocationID:     mdl.LocationID,
 			BookNumber:     sql.NullInt32{Int32: mdl.BookNumber.Int32, Valid: mdl.BookNumber.Valid},
 			ChapterNumber:  sql.NullInt32{Int32: mdl.ChapterNumber.Int32, Valid: mdl.ChapterNumber.Valid},

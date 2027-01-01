@@ -8,7 +8,12 @@ import (
 
 // PrepareDatabasesPreMerge bundles function calls that are necessary for preparing the
 // databases before merging.
-func PrepareDatabasesPreMerge(left *model.Database, right *model.Database) {
+func PrepareDatabasesPreMerge(left *model.Database, right *model.Database) error {
+	// Let JW Library migrate legacy locations before deduplicating them.
+	if !left.SameBackupFormat(right) {
+		return fmt.Errorf("these backups are incompatible. Make sure both devices use the same version of JW Library, then create fresh backups on both devices and try again")
+	}
+
 	neededMigrations := needsNwtstyMigration(left, right)
 	moveToNwtsty(neededMigrations, left.Location, right.Location)
 
@@ -28,6 +33,7 @@ func PrepareDatabasesPreMerge(left *model.Database, right *model.Database) {
 	UpdateLRIDs(left.TagMap, right.TagMap, "LocationID", locationIDChanges)
 	UpdateLRIDs(left.UserMark, right.UserMark, "LocationID", locationIDChanges)
 	UpdateLRIDs(left.PlaylistItemLocationMap, right.PlaylistItemLocationMap, "LocationID", locationIDChanges)
+	return nil
 }
 
 // PrepareDatabasesPostMerge bundles function calls that check the integrity of the

@@ -193,3 +193,12 @@ func TestNote_MarshalJSON(t *testing.T) {
 		`{"type":"Note","noteId":1,"guid":"GUIDFOR1","userMarkId":{"Int32":2,"Valid":true},"locationId":{"Int32":3,"Valid":true},"title":{"String":"A Title","Valid":true},"content":{"String":"The content","Valid":true},"lastModified":"2017-06-01T19:36:28+0200","created":"2017-06-01T19:36:28+0200","blockType":4,"blockIdentifier":{"Int32":0,"Valid":false}}`,
 		string(result))
 }
+
+func TestV2NoteDates(t *testing.T) {
+	note := &Note{Created: "2026-12-01T10:15:00+0100", LastModified: "2027-01-01T10:01:02.321Z"}
+	rows := []Model{note}
+	prepareV2Rows(rows)
+	assert.Equal(t, "2026-12-01T09:15:00.000Z", rows[0].(*Note).Created)
+	assert.Equal(t, note.LastModified, rows[0].(*Note).LastModified)
+	assert.Equal(t, "2026-12-01T10:15:00+0100", note.Created)
+}

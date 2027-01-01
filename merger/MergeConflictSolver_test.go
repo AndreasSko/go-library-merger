@@ -296,7 +296,7 @@ func Test_parseDateTimeString(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := parseDateTimeString(tt.dateTime)
+			got, err := model.ParseDateTimeString(tt.dateTime)
 			tt.wantErr(t, err)
 			want := tt.want(t)
 			assert.Equal(t, want, got)

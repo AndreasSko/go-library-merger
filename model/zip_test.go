@@ -15,12 +15,12 @@ func Test_zipFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(input, []byte("content"), 0o644))
 
 	output := filepath.Join(dir, "backup.jwlibrary")
-	require.NoError(t, zipFiles(output, []string{input}))
+	require.NoError(t, zipFiles(output, []zipEntry{{input, "input.txt"}}))
 	assert.FileExists(t, output)
 
 	// A failed export must not leave a broken backup behind
 	failed := filepath.Join(dir, "failed.jwlibrary")
-	err := zipFiles(failed, []string{input, filepath.Join(dir, "missing.txt")})
+	err := zipFiles(failed, []zipEntry{{input, "input.txt"}, {filepath.Join(dir, "missing.txt"), "missing.txt"}})
 	assert.Error(t, err)
 	assert.NoFileExists(t, failed)
 }

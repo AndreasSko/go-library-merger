@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/davecgh/go-spew/spew"
 	"github.com/pkg/errors"
@@ -30,10 +31,14 @@ import (
 //go:embed data/userData.db
 var userDataDatabaseFile []byte
 
+//go:embed data/userData-v2.db
+var userDataDatabaseV2 []byte
+
 //go:embed data/default_thumbnail.png
 var defaultThumbnailFile []byte
 
 const (
+	mediaPrefix              = "independent-media/"
 	manifestFilename         = "manifest.json"
 	userDataFilename         = "userData.db"
 	defaultThumbnailFilename = "default_thumbnail.png"
@@ -54,6 +59,9 @@ type Database struct {
 	TagMap                          []*TagMap
 	UserMark                        []*UserMark
 
+	// BackupV2 selects the schema-16 archive layout with nested media.
+	BackupV2          bool
+	migrationChecksum string
 	// SkipUnsupportedPlaylists allows importing a backup whose playlists use
 	// features that cannot be merged yet. Its playlists are left out instead.
 	SkipUnsupportedPlaylists bool
@@ -117,7 +125,7 @@ func (db *Database) PurgeTables(tables []string) error {
 // the copy can be safely updated without affecting the original one. The copy
 // uses the WorkingDir of the original, so close the original only at the end.
 func MakeDatabaseCopy(db *Database) *Database {
-	newDB := &Database{}
+	newDB := &Database{migrationChecksum: db.migrationChecksum}
 
 	dbFields := reflect.ValueOf(db).Elem()
 	for i := 0; i < dbFields.NumField(); i++ {
@@ -331,17 +339,29 @@ func (db *Database) importJWLBackup(filename string) error {
 	}
 	defer r.Close()
 
+	nestedMedia := false
 	for _, file := range r.File {
+		if strings.HasPrefix(file.Name, mediaPrefix) {
+			nestedMedia = true
+		}
+		if file.Name == mediaPrefix {
+			continue
+		}
+		name := strings.TrimPrefix(file.Name, mediaPrefix)
+		if file.Name != name && reservedFilename(name) {
+			return fmt.Errorf("invalid backup filename %q", file.Name)
+		}
+		// Keep a flat working directory for media from both archive versions.
 		// Make sure a backup cannot write outside the directory.
-		if err := validateBackupFilename(file.Name); err != nil {
+		if err := validateBackupFilename(name); err != nil {
 			return err
 		}
 		fileReader, err := file.Open()
 		if err != nil {
 			return fmt.Errorf("failed to open file: %w", err)
 		}
-		path := filepath.Join(tmp, file.Name)
-		targetFile, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+		path := filepath.Join(tmp, name)
+		targetFile, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
 			return stdErrors.Join(fmt.Errorf("failed to open target file: %w", err), fileReader.Close())
 		}
@@ -367,6 +387,10 @@ func (db *Database) importJWLBackup(filename string) error {
 		return fmt.Errorf("backup incompatible: %w", err)
 	}
 
+	db.BackupV2 = manifest.Version == manifestV2
+	if nestedMedia && !db.BackupV2 {
+		return fmt.Errorf("unexpected media directory in version 1 backup")
+	}
 	// Fill the Database with actual data
 	if err := validateBackupFilename(manifest.UserDataBackup.DatabaseName); err != nil {
 		return err
@@ -374,6 +398,26 @@ func (db *Database) importJWLBackup(filename string) error {
 	path = filepath.Join(tmp, manifest.UserDataBackup.DatabaseName)
 	if err = db.importSQLite(path); err != nil {
 		return fmt.Errorf("importSQLite: %w", err)
+	}
+	if db.BackupV2 {
+		for _, loc := range db.Location {
+			if loc != nil {
+				loc.useV2Key = true
+			}
+		}
+		for _, media := range db.IndependentMedia {
+			if media != nil {
+				media.FilePath = strings.TrimPrefix(media.FilePath, mediaPrefix)
+				if reservedFilename(media.FilePath) {
+					return fmt.Errorf("invalid independent media path %q", media.FilePath)
+				}
+			}
+		}
+		for _, item := range db.PlaylistItem {
+			if item != nil {
+				item.ThumbnailFilePath.String = strings.TrimPrefix(item.ThumbnailFilePath.String, mediaPrefix)
+			}
+		}
 	}
 	if err = validateIndependentMedia(tmp, db.IndependentMedia); err != nil {
 		return fmt.Errorf("validateIndependentMedia: %w", err)
@@ -391,6 +435,21 @@ func (db *Database) importSQLite(filename string) error {
 		return errors.Wrap(err, "Error while opening SQLite database")
 	}
 	defer sqlite.Close()
+
+	// SQLx validates the migration checksum against the installed app.
+	// Carry it through locally from the v2 input that supplies the format.
+	if db.BackupV2 {
+		var migrations int
+		if err := sqlite.QueryRow("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='_sqlx_migrations'").Scan(&migrations); err != nil {
+			return err
+		}
+		if migrations != 0 {
+			err := sqlite.QueryRow("SELECT checksum FROM _sqlx_migrations WHERE version=16 AND success=1 AND length(checksum)=48").Scan(&db.migrationChecksum)
+			if err != nil && err != sql.ErrNoRows {
+				return err
+			}
+		}
+	}
 
 	var group errgroup.Group
 	group.Go(func() error {
@@ -720,6 +779,10 @@ func validateIndependentMedia(dir string, independentMedia []*IndependentMedia) 
 	return nil
 }
 
+func reservedFilename(name string) bool {
+	return strings.EqualFold(name, manifestFilename) || strings.EqualFold(name, userDataFilename) || strings.EqualFold(name, defaultThumbnailFilename)
+}
+
 // validateBackupFilename rejects names that are not a plain file in the backup.
 func validateBackupFilename(name string) error {
 	if name == "." || name == ".." || !filepath.IsLocal(name) || strings.ContainsAny(name, "/\\") {
@@ -749,6 +812,11 @@ func (db *Database) ExportJWLBackup(filename string) error {
 	if err != nil {
 		return errors.Wrap(err, "Error while generating manifest")
 	}
+	if db.BackupV2 {
+		mfst.Version = manifestV2
+		mfst.CreationDate = time.Now().UTC().Format(time.RFC3339)
+		mfst.UserDataBackup.LastModifiedDate = mfst.CreationDate
+	}
 	if err := mfst.exportManifest(manifestPath); err != nil {
 		return errors.Wrap(err, "Error while creating manifest.json")
 	}
@@ -759,15 +827,25 @@ func (db *Database) ExportJWLBackup(filename string) error {
 	}
 
 	// Store files in .jwlibrary (zip)-file
-	files := []string{dbPath, manifestPath, defaultThumbnailPath}
+	files := []zipEntry{{dbPath, userDataFilename}, {manifestPath, manifestFilename}, {defaultThumbnailPath, defaultThumbnailFilename}}
 	included := map[string]bool{defaultThumbnailFilename: true}
 	for _, im := range db.IndependentMedia {
 		if im == nil {
 			continue
 		}
+		if reservedFilename(im.FilePath) {
+			return fmt.Errorf("reserved media filename %q", im.FilePath)
+		}
+		if err := validateBackupFilename(im.FilePath); err != nil {
+			return err
+		}
 		included[im.FilePath] = true
 		if !im.FileMissing() {
-			files = append(files, filepath.Join(db.WorkingDir, im.FilePath))
+			name := im.FilePath
+			if db.BackupV2 {
+				name = mediaPrefix + name
+			}
+			files = append(files, zipEntry{filepath.Join(db.WorkingDir, im.FilePath), name})
 		}
 	}
 	for _, item := range db.PlaylistItem {
@@ -785,7 +863,7 @@ func (db *Database) ExportJWLBackup(filename string) error {
 // saveToNewSQLite creates a new SQLite database with the JW Library scheme
 // and saves all entries of the Database{} struct to it
 func (db *Database) saveToNewSQLite(filename string) error {
-	if err := createEmptySQLiteDB(filename); err != nil {
+	if err := createEmptySQLiteDB(filename, db.BackupV2); err != nil {
 		return errors.Wrap(err, "Error while creating new empty SQLite database")
 	}
 
@@ -807,11 +885,24 @@ func (db *Database) saveToNewSQLite(filename string) error {
 		if err != nil {
 			return err
 		}
+		if db.BackupV2 {
+			prepareV2Rows(mdl)
+		}
 		if err := insertEntries(sqlite, mdl); err != nil {
 			return errors.Wrapf(err, "Error while inserting entries of field %d", j)
 		}
 	}
 
+	if db.BackupV2 {
+		if db.migrationChecksum != "" {
+			if _, err := sqlite.Exec("INSERT INTO _sqlx_migrations(version,description,success,checksum,execution_time) VALUES(16,'initial schema',1,?,0)", []byte(db.migrationChecksum)); err != nil {
+				return err
+			}
+		}
+		if _, err := sqlite.Exec("UPDATE LastModified SET LastModified = strftime('%Y-%m-%dT%H:%M:%SZ','now')"); err != nil {
+			return err
+		}
+	}
 	// Vacuum to clean up SQLite DB
 	_, err = sqlite.Exec("VACUUM")
 	if err != nil {
@@ -911,8 +1002,12 @@ func insertEntries(sqlite *sql.DB, m []Model) error {
 }
 
 // createEmptySQLiteDB creates a new SQLite database at filename with the base userData.db from JWLibrary
-func createEmptySQLiteDB(filename string) error {
-	if err := os.WriteFile(filename, userDataDatabaseFile, 0o644); err != nil {
+func createEmptySQLiteDB(filename string, v2 bool) error {
+	template := userDataDatabaseFile
+	if v2 {
+		template = userDataDatabaseV2
+	}
+	if err := os.WriteFile(filename, template, 0600); err != nil {
 		return errors.Wrap(err, fmt.Sprintf("Error while saving new SQLite database at %s", filename))
 	}
 
@@ -923,4 +1018,44 @@ func createEmptySQLiteDB(filename string) error {
 var dbTypeToGoType = map[string]string{
 	"INTEGER": "int",
 	"TEXT":    "string",
+}
+
+// Transform copies so previewing thumbnails and exporting again use the
+// original working directory and filenames.
+func prepareV2Rows(rows []Model) {
+	for i, row := range rows {
+		switch value := row.(type) {
+		case *IndependentMedia:
+			if value != nil {
+				media := *value
+				media.FilePath = mediaPrefix + media.FilePath
+				rows[i] = &media
+			}
+		case *PlaylistItem:
+			if value != nil && value.ThumbnailFilePath.Valid {
+				item := *value
+				item.ThumbnailFilePath.String = mediaPrefix + item.ThumbnailFilePath.String
+				rows[i] = &item
+			}
+		case *Note:
+			if value != nil {
+				note := *value
+				note.Created = v2Date(note.Created)
+				note.LastModified = v2Date(note.LastModified)
+				rows[i] = &note
+			}
+		}
+	}
+}
+
+// SameBackupFormat checks the migration as well as the archive version.
+// Two missing checksums match, but a missing checksum cannot match a known one.
+func (db *Database) SameBackupFormat(other *Database) bool {
+	return db.BackupV2 == other.BackupV2 && db.migrationChecksum == other.migrationChecksum
+}
+
+// InheritBackupFormat copies the common format after the compatibility check.
+func (db *Database) InheritBackupFormat(source *Database) {
+	db.BackupV2 = source.BackupV2
+	db.migrationChecksum = source.migrationChecksum
 }

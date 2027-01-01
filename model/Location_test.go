@@ -302,3 +302,17 @@ func TestLocation_MarshalJSON(t *testing.T) {
 		`{"type":"Location","locationId":1,"bookNumber":{"Int32":0,"Valid":false},"chapterNumber":{"Int32":0,"Valid":false},"documentId":{"Int64":0,"Valid":false},"track":{"Int32":0,"Valid":false},"issueTagNumber":0,"keySymbol":{"String":"nwtsty","Valid":true},"mepsLanguage":{"Int32":2,"Valid":true},"locationType":0,"title":{"String":"","Valid":false},"specialty":{"String":"E","Valid":true},"edition":{"String":"r2025","Valid":true}}`,
 		string(result))
 }
+
+func TestV2LocationIdentity(t *testing.T) {
+	old := &Location{KeySymbol: sql.NullString{Valid: true, String: "ABC"}, useV2Key: true}
+	current := *old
+	current.KeySymbol.String = "abc"
+	edition := current
+	edition.Specialty = sql.NullString{Valid: true, String: "?UNKNOWN?"}
+	edition.Edition = edition.Specialty
+	assert.Equal(t, current.UniqueKey(), old.UniqueKey())
+	assert.NotEqual(t, edition.UniqueKey(), old.UniqueKey())
+	current.Track = sql.NullInt32{Valid: true}
+	assert.NotEqual(t, current.UniqueKey(), old.UniqueKey())
+	assert.Equal(t, old.UniqueKey(), MakeModelCopy(old).UniqueKey())
+}

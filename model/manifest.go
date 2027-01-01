@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	version                   = 1
+	manifestV1                = 1
+	manifestV2                = 2
 	supportedSchemaVersionMin = 16
 	supportedSchemaVersionMax = 16
 )
@@ -56,13 +57,13 @@ func (mfst *manifest) importManifest(path string) error {
 
 // validateManifest checks if the backup file is compatible by validating the manifest
 func (mfst *manifest) validateManifest() error {
-	if mfst.Version > version {
-		return fmt.Errorf("manifest version is too new. Should be %d is %d. "+
-			"Make sure you use the latest version of the merger", version, mfst.Version)
+	if mfst.Version > manifestV2 {
+		return fmt.Errorf("manifest version is too new. Should be at most %d is %d. "+
+			"Make sure you use the latest version of the merger", manifestV2, mfst.Version)
 	}
-	if mfst.Version < version {
+	if mfst.Version < manifestV1 {
 		return fmt.Errorf("manifest version is too old. Should be %d is %d. "+
-			"You might need to upgrade to a newer version of JW Library first", version, mfst.Version)
+			"You might need to upgrade to a newer version of JW Library first", manifestV1, mfst.Version)
 	}
 
 	if mfst.UserDataBackup.SchemaVersion > supportedSchemaVersionMax {
@@ -103,7 +104,7 @@ func generateManifest(backupName string, dbFile string) (*manifest, error) {
 		},
 		Name:    backupName,
 		Type:    0,
-		Version: version,
+		Version: manifestV1,
 	}
 
 	return mfst, nil

@@ -141,7 +141,11 @@ func Verify(t *testing.T, path string, want []Playlist) {
 	}
 	for _, m := range db.IndependentMedia {
 		if m != nil {
-			blob, ok := blobs[m.FilePath]
+			name := m.FilePath
+			if db.BackupV2 {
+				name = "independent-media/" + name
+			}
+			blob, ok := blobs[name]
 			require.True(t, ok)
 			digest := sha256.Sum256(blob)
 			native := ""
